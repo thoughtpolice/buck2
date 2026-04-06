@@ -35,6 +35,7 @@ use buck2_common::file_ops::metadata::TrackedFileDigest;
 use buck2_common::ignores::ignore_set::IgnoreSet;
 use buck2_common::ignores::ignore_set::compute_ignore_set;
 use buck2_common::init::DaemonStartupConfig;
+use buck2_common::init::DaemonStartupOptions;
 use buck2_common::init::SystemWarningConfig;
 use buck2_common::init::Timeout;
 use buck2_common::invocation_paths::InvocationPaths;
@@ -592,46 +593,8 @@ impl TenantState {
         let fs = paths.project_root().clone();
         let cells = &legacy_cells.cell_resolver;
 
-        let default_digest_algorithm =
-            buck2_env!("BUCK_DEFAULT_DIGEST_ALGORITHM", type=DigestAlgorithmFamily)?;
-
-        let default_digest_algorithm = default_digest_algorithm.unwrap_or_else(|| {
-            if is_open_source() {
-                DigestAlgorithmFamily::Sha256
-            } else {
-                DigestAlgorithmFamily::Sha1
-            }
-        });
-
-        let digest_algorithms = init_ctx
-            .daemon_startup_config
-            .startup_options
-            .digest_algorithms
-            .as_ref()
-            .map(|algos| {
-                algos
-                    .split(',')
-                    .map(DigestAlgorithmFamily::from_str)
-                    .collect::<Result<_, _>>()
-            })
-            .transpose()
-            .buck_error_context("Invalid digest_algorithms")?
-            .unwrap_or_else(|| vec![default_digest_algorithm])
-            .into_iter()
-            .map(convert_algorithm_kind)
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let preferred_source_algorithm = init_ctx
-            .daemon_startup_config
-            .startup_options
-            .source_digest_algorithm
-            .as_deref()
-            .map(|a| convert_algorithm_kind(a.parse()?))
-            .transpose()
-            .buck_error_context("Invalid source_digest_algorithm")?;
-
-        let digest_config = DigestConfig::leak_new(digest_algorithms, preferred_source_algorithm)
-            .buck_error_context("Error initializing DigestConfig")?;
+        let digest_config =
+            digest_config_from_startup_options(&init_ctx.daemon_startup_config.startup_options)?;
         init_induced_cache_misses(digest_config.cas_digest_config())?;
 
         let mut cell_configs: BuckMutMap<CellName, _> = BuckMutMap::default();
@@ -2617,6 +2580,12 @@ impl DaemonState {
                 Some(invocation_paths.re_logs_dir()?),
                 invocation_paths.daemon_working_dir()?,
                 init_ctx.daemon_startup_config.startup_options.paranoid,
+                digest_config_from_startup_options(
+                    &init_ctx.daemon_startup_config.startup_options,
+                )?
+                .cas_digest_config()
+                .preferred_algorithm()
+                .to_re_digest_function(),
             ));
             let shared_stash = unidaemon
                 .then(|| -> buck2_error::Result<_> {
@@ -2884,6 +2853,49 @@ impl DaemonState {
 
         Ok(())
     }
+}
+
+/// The digest algorithms of the daemon, from its startup options. Every tenant of a daemon has
+/// the same ones: they are part of what selects the daemon.
+fn digest_config_from_startup_options(
+    startup_options: &DaemonStartupOptions,
+) -> buck2_error::Result<DigestConfig> {
+    let default_digest_algorithm =
+        buck2_env!("BUCK_DEFAULT_DIGEST_ALGORITHM", type=DigestAlgorithmFamily)?;
+
+    let default_digest_algorithm = default_digest_algorithm.unwrap_or_else(|| {
+        if is_open_source() {
+            DigestAlgorithmFamily::Sha256
+        } else {
+            DigestAlgorithmFamily::Sha1
+        }
+    });
+
+    let digest_algorithms = startup_options
+        .digest_algorithms
+        .as_ref()
+        .map(|algos| {
+            algos
+                .split(',')
+                .map(DigestAlgorithmFamily::from_str)
+                .collect::<Result<_, _>>()
+        })
+        .transpose()
+        .buck_error_context("Invalid digest_algorithms")?
+        .unwrap_or_else(|| vec![default_digest_algorithm])
+        .into_iter()
+        .map(convert_algorithm_kind)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let preferred_source_algorithm = startup_options
+        .source_digest_algorithm
+        .as_deref()
+        .map(|a| convert_algorithm_kind(a.parse()?))
+        .transpose()
+        .buck_error_context("Invalid source_digest_algorithm")?;
+
+    DigestConfig::leak_new(digest_algorithms, preferred_source_algorithm)
+        .buck_error_context("Error initializing DigestConfig")
 }
 
 fn convert_algorithm_kind(kind: DigestAlgorithmFamily) -> buck2_error::Result<DigestAlgorithm> {
