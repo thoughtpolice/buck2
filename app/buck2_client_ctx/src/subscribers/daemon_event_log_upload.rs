@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use buck2_common::init::LogUploadMethod;
 use buck2_core::soft_error;
 use buck2_error::ExitCode;
 use buck2_error::buck2_error;
@@ -28,14 +29,25 @@ use crate::subscribers::subscriber::EventSubscriber;
 /// Has the event log of a command uploaded when the daemon writes it, and has the command wait
 /// for the daemon to finish it. The client starts the process that uploads it, as it does for
 /// a log it writes itself, so that the upload does not end with the daemon.
-#[derive(Default)]
 pub(crate) struct DaemonEventLogUpload {
+    log_upload_method: LogUploadMethod,
     /// The log, once the daemon has said where it is.
     log: Option<AbsPathBuf>,
     /// The process that uploads the log.
     uploader: Option<FutureChildOutput>,
     /// Whether the command was interrupted, as Ctrl-C does.
     interrupted: bool,
+}
+
+impl DaemonEventLogUpload {
+    pub(crate) fn new(log_upload_method: LogUploadMethod) -> Self {
+        Self {
+            log_upload_method,
+            log: None,
+            uploader: None,
+            interrupted: false,
+        }
+    }
 }
 
 /// How long the client waits, when its command ends, for the daemon to finish the log.
@@ -55,7 +67,11 @@ impl EventSubscriber for DaemonEventLogUpload {
                 let path = AbsPathBuf::new(&log.path)?;
                 // Kept first: the command waits for the log also if its upload cannot start.
                 self.log = Some(path.clone());
-                self.uploader = start_event_log_uploader(&path, &event.trace_id()?)?;
+                self.uploader = start_event_log_uploader(
+                    &path,
+                    &event.trace_id()?,
+                    &self.log_upload_method,
+                )?;
             }
         }
         Ok(())
@@ -147,7 +163,7 @@ mod tests {
         let log = writer.command_log().expect("the log is open").to_owned();
         let mut upload = Box::new(DaemonEventLogUpload {
             log: Some(log),
-            ..Default::default()
+            ..DaemonEventLogUpload::new(LogUploadMethod::None)
         });
 
         upload.handle_exit_result(&ExitResult::signal_interrupt());
