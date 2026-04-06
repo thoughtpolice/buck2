@@ -319,6 +319,7 @@ pub(crate) struct UnregisteredRunAction {
     pub(crate) allow_offline_output_cache: bool,
     pub(crate) force_full_hybrid_if_capable: bool,
     pub(crate) unique_input_inodes: bool,
+    pub(crate) disable_local_sandbox: bool,
     pub(crate) expected_eligible_for_dedupe: Option<bool>,
     pub(crate) execution_options: Option<Box<RunActionExecutionOptions>>,
 }
@@ -1347,6 +1348,7 @@ impl RunAction {
             .with_local_environment_inheritance(EnvironmentInheritance::local_command_exclusions())
             .with_force_full_hybrid_if_capable(self.inner.force_full_hybrid_if_capable)
             .with_unique_input_inodes(self.inner.unique_input_inodes)
+            .with_disable_local_sandbox(self.inner.disable_local_sandbox)
             .with_outputs_for_error_handler(outputs_for_error_handler);
 
         if let Some(options) = &self.inner.execution_options {
