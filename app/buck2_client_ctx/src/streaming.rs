@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use buck2_agent_interactive::Advice;
 use buck2_common::argv::Argv;
 use buck2_common::argv::SanitizedArgv;
+use buck2_common::init::LogUploadMethod;
 use buck2_common::invocation_paths::DEFAULT_ISOLATION_DIR;
 use buck2_common::invocation_paths::InvocationPaths;
 use buck2_error::ErrorTag;
@@ -123,8 +124,13 @@ fn update_events_ctx<T: StreamingCommand>(
         }
 
         if !event_log_opts.no_event_log {
+            let log_upload_method = ctx
+                .immediate_config
+                .root_config()
+                .and_then(LogUploadMethod::from_buckconfig)
+                .unwrap_or(LogUploadMethod::None);
             if ctx.daemon_event_log.is_some() {
-                subscribers.push(Box::<DaemonEventLogUpload>::default());
+                subscribers.push(Box::new(DaemonEventLogUpload::new(log_upload_method)));
             } else {
                 subscribers.push(Box::new(EventLog::new(
                     command_event_log::<T>(ctx, paths),
@@ -133,6 +139,7 @@ fn update_events_ctx<T: StreamingCommand>(
                     cmd.sanitize_argv(ctx.argv.clone()),
                     ctx.start_time,
                     log_size_counter_bytes.clone(),
+                    log_upload_method,
                 )));
             }
         }
