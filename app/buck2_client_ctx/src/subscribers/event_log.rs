@@ -14,6 +14,7 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use buck2_common::argv::SanitizedArgv;
+use buck2_common::init::LogUploadMethod;
 use buck2_core::soft_error;
 use buck2_event_log::FutureChildOutput;
 use buck2_event_log::wait_for_child_and_log;
@@ -41,6 +42,8 @@ pub(crate) struct EventLog {
     copies: Option<WriteEventLog>,
     /// The process that uploads the log, from when the log is opened.
     uploader: Option<FutureChildOutput>,
+    /// Where that process uploads the log to.
+    log_upload_method: LogUploadMethod,
 }
 
 impl EventLog {
@@ -53,6 +56,7 @@ impl EventLog {
         sanitized_argv: SanitizedArgv,
         start_time: SystemTime,
         log_size_counter_bytes: Option<Arc<AtomicU64>>,
+        log_upload_method: LogUploadMethod,
     ) -> EventLog {
         // Few commands have copies: only then is anything cloned.
         let copies = copies.map(|files| {
@@ -77,6 +81,7 @@ impl EventLog {
             log,
             copies,
             uploader: None,
+            log_upload_method,
         }
     }
 
@@ -109,7 +114,11 @@ impl EventSubscriber for EventLog {
             {
                 // Not being able to start the uploader fails the command, where not being
                 // able to write the log does not.
-                self.uploader = start_event_log_uploader(path, &event.trace_id()?)?;
+                self.uploader = start_event_log_uploader(
+                    path,
+                    &event.trace_id()?,
+                    &self.log_upload_method,
+                )?;
             }
             self.log_written(res)?;
         }
