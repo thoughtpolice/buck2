@@ -38,13 +38,14 @@ use buck2_wrapper_common::invocation_id::TraceId;
 use dupe::Dupe;
 use superconsole::Stdin;
 
-// fbcode likes to set its own allocator in fbcode.default_allocator
-// So when we set our own allocator, buck build buck2 or buck2 build buck2 often breaks.
-// Making jemalloc the default only when we do a cargo build, except for musl:
-// jemalloc's malloc symbols conflict with musl libc's when statically linked.
+// fbcode likes to set its own allocator in fbcode.default_allocator we use
+// jemalloc as the global allocator for macOS and Linux there. for windows, we
+// use mimalloc as it's superior to the system allocator (see below).
+// TODO: build jemalloc under cfg(buck_build), too
 #[global_allocator]
 #[cfg(all(
-    any(target_os = "linux", target_os = "macos"),
+    fbcode_build,
+    not(target_os = "windows"),
     not(target_env = "musl"),
     not(buck_build),
     not(buck2_memfrag)
@@ -53,6 +54,7 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 /// A C string pointer jemalloc can read as its `const char *malloc_conf`.
 #[cfg(all(
+    fbcode_build,
     any(target_os = "linux", target_os = "macos"),
     not(target_env = "musl"),
     not(buck_build),
@@ -63,6 +65,7 @@ struct MallocConf(*const std::ffi::c_char);
 
 // SAFETY: the pointer refers to a `'static` C string literal, which is never written.
 #[cfg(all(
+    fbcode_build,
     any(target_os = "linux", target_os = "macos"),
     not(target_env = "musl"),
     not(buck_build),
@@ -77,6 +80,7 @@ unsafe impl Sync for MallocConf {}
 /// 174-core machine that left the daemon at 2.7 GiB RSS after a build whose live heap was 0.3 GiB;
 /// with 16 arenas it held 0.5 GiB, and the build took as long.
 #[cfg(all(
+    fbcode_build,
     any(target_os = "linux", target_os = "macos"),
     not(target_env = "musl"),
     not(buck_build),
@@ -85,8 +89,20 @@ unsafe impl Sync for MallocConf {}
 #[cfg_attr(target_os = "linux", unsafe(export_name = "malloc_conf"))]
 #[cfg_attr(target_os = "macos", unsafe(export_name = "_rjem_malloc_conf"))]
 static MALLOC_CONF: MallocConf = MallocConf(c"narenas:16".as_ptr());
+
+// for OSS builds, we use mimalloc as the global allocator on all platforms. (we
+// also use it for buck_builds, because jemalloc doesn't work yet.)
+//
+// it improves performance and memory usage across the board, and has less
+// sharp edges than mimalloc for open source distribution like page size
+// fiddling. it's still plenty fast and well maintained
+// - https://github.com/facebook/buck2/pull/693
+// - https://github.com/facebook/buck2/issues/91
 #[global_allocator]
-#[cfg(all(target_os = "windows", not(buck2_memfrag)))]
+#[cfg(all(
+    any(target_os = "windows", not(fbcode_build), buck_build),
+    not(buck2_memfrag)
+))]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 // Opt-in fragmentation profiler, enabled with `-c buck2_dev.memfrag=true`. It wraps
