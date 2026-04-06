@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use buck2_agent_interactive::Advice;
 use buck2_common::argv::Argv;
 use buck2_common::argv::SanitizedArgv;
+use buck2_common::init::LogUploadMethod;
 use buck2_common::invocation_paths::DEFAULT_ISOLATION_DIR;
 use buck2_common::invocation_paths::InvocationPaths;
 use buck2_error::ErrorTag;
@@ -129,6 +130,11 @@ fn update_events_ctx<T: StreamingCommand>(
                 .then(|| command_event_log::<T>(ctx, paths));
             let copies = event_log_copies(cmd, ctx);
             if log.is_some() || copies.is_some() {
+                let log_upload_method = ctx
+                    .immediate_config
+                    .root_config()
+                    .and_then(LogUploadMethod::from_buckconfig)
+                    .unwrap_or(LogUploadMethod::None);
                 subscribers.push(Box::new(EventLog::new(
                     log,
                     copies,
@@ -136,6 +142,7 @@ fn update_events_ctx<T: StreamingCommand>(
                     cmd.sanitize_argv(ctx.argv.clone()),
                     ctx.start_time,
                     log_size_counter_bytes.clone(),
+                    log_upload_method,
                 )));
             }
         }
