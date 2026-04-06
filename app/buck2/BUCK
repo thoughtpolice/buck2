@@ -108,6 +108,7 @@ _BUCK2_BIN_RUSTC_FLAGS = (["--cfg=buck2_memfrag"] if _memfrag else []) + select(
 _BUCK2_BIN_DEPS = (
     [
         "fbsource//third-party/rust:tracing",
+        "fbsource//third-party/rust:mimalloc",
         "//buck2/app/buck2:buck2",
         "//buck2/app/buck2_build_info:buck2_build_info",
         "//buck2/app/buck2_certs:buck2_certs",
@@ -121,12 +122,6 @@ _BUCK2_BIN_DEPS = (
         "//buck2/gazebo/dupe:dupe",
         "//buck2/superconsole:superconsole",
     ]
-    + select({
-        "DEFAULT": [],
-        "ovr_config//os:windows": [
-            "fbsource//third-party/rust:mimalloc",
-        ],
-    })
     + select({
         ":buck2_client_only_setting[build]": [],
         "DEFAULT": [
