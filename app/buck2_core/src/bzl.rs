@@ -56,6 +56,23 @@ impl ImportPath {
         Ok(Self { path })
     }
 
+    /// Create an ImportPath for a file with an explicit format override (e.g. `?as=toml`).
+    /// Skips the file extension validation since the format is determined by the hint,
+    /// not the extension.
+    ///
+    /// Do not include the ?as=toml hint as part of the path.
+    pub fn new_with_explicit_format(path: CellPath) -> buck2_error::Result<Self> {
+        if path.parent().is_none() {
+            return Err(ImportPathError::Invalid(path).into());
+        }
+
+        if path.path().as_str().contains('?') {
+            return Err(ImportPathError::Invalid(path).into());
+        }
+
+        Ok(Self { path })
+    }
+
     /// LSP creates imports for non-bzl files.
     pub fn new_hack_for_lsp(path: CellPath) -> buck2_error::Result<Self> {
         if path.parent().is_none() {
