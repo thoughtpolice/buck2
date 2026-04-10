@@ -320,6 +320,7 @@ pub(crate) struct UnregisteredRunAction {
     pub(crate) force_full_hybrid_if_capable: bool,
     pub(crate) unique_input_inodes: bool,
     pub(crate) disable_local_sandbox: bool,
+    pub(crate) clear_environment: bool,
     pub(crate) expected_eligible_for_dedupe: Option<bool>,
     pub(crate) execution_options: Option<Box<RunActionExecutionOptions>>,
 }
@@ -1345,7 +1346,11 @@ impl RunAction {
             .with_host_sharing_requirements(host_sharing_requirements.into())
             .with_low_pass_filter(self.inner.low_pass_filter)
             .with_outputs_cleanup(!self.inner.no_outputs_cleanup)
-            .with_local_environment_inheritance(EnvironmentInheritance::local_command_exclusions())
+            .with_local_environment_inheritance(if self.inner.clear_environment {
+                EnvironmentInheritance::empty()
+            } else {
+                EnvironmentInheritance::local_command_exclusions()
+            })
             .with_force_full_hybrid_if_capable(self.inner.force_full_hybrid_if_capable)
             .with_unique_input_inodes(self.inner.unique_input_inodes)
             .with_disable_local_sandbox(self.inner.disable_local_sandbox)
