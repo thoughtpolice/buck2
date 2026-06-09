@@ -72,6 +72,23 @@ async fn test_agent_context_enforced_with_optional_field(buck: &Buck) -> anyhow:
     Ok(())
 }
 
+/// A guard's advice asks for a reason, so an enforced client can give one that the schema does
+/// not declare.
+#[buck_test]
+async fn test_agent_context_enforced_undeclared_reason(buck: &Buck) -> anyhow::Result<()> {
+    buck.build(&[
+        "//:pass",
+        "--client-metadata",
+        "id=test_enforced_client",
+        "--agent-context",
+        "intent=build,attempt=1",
+        "--agent-context",
+        "direct_call=true,advice_ack=build,reason=Reproduce a link failure",
+    ])
+    .await?;
+    Ok(())
+}
+
 /// Enforced client with invalid value for constrained field should fail
 /// with the exact error message including valid values and description.
 #[buck_test]
@@ -358,7 +375,6 @@ async fn run(
 }
 
 #[buck_test(skip_for_os = ["darwin", "windows"])]
-#[ignore = "Ancestry inference requires a Meta internal build"] // @oss-enable
 async fn test_agentcloud_node_uses_launcher_client_id(buck: &mut Buck) -> anyhow::Result<()> {
     let record_path = buck.cwd().join("record.json");
     let packaged = buck.cwd().join("agentcloud-node-bin");
@@ -400,9 +416,37 @@ async fn test_agentcloud_node_uses_launcher_client_id(buck: &mut Buck) -> anyhow
     Ok(())
 }
 
+/// Claude Code's native installer names each release for its version, so the directories it
+/// lives in are what identify it.
+#[buck_test(skip_for_os = ["darwin", "windows"])]
+async fn test_detect_claude_code_release(buck: &mut Buck) -> anyhow::Result<()> {
+    // Prost serializes protobuf enum fields as integers in invocation-record JSON.
+    let (caller_agent, caller_other) = (1, 3);
+    buck.remove_env("CODING_AGENT_METADATA");
+    let buck = &*buck;
+    let record_path = buck.cwd().join("record.json");
+    for (layout, expected, kind) in [
+        ("claude/versions", true, caller_agent),
+        ("claude/releases", false, caller_other),
+    ] {
+        let dir = buck.cwd().join(layout);
+        std::fs::create_dir_all(&dir)?;
+        let release = dir.join("2.1.358");
+        std::fs::copy("/bin/sh", &release)?;
+        let (code, stderr, record) = run(buck, &release, &record_path, &[], &[]).await?;
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(record["agent_inferred_direct_call"], expected, "{layout}");
+        assert_eq!(
+            record["agent_callers"],
+            json!([{"kind": kind, "executable": "2.1.358"}]),
+            "{layout}"
+        );
+    }
+    Ok(())
+}
+
 // Ancestry inference is enabled only on Linux.
 #[buck_test(skip_for_os = ["darwin", "windows"])]
-#[ignore = "Ancestry inference requires a Meta internal build"] // @oss-enable
 async fn test_detect_direct_agent_and_stop_at_tools(buck: &mut Buck) -> anyhow::Result<()> {
     // Prost serializes protobuf enum fields as integers in invocation-record JSON.
     let (caller_agent, caller_command_shell, caller_other) = (1, 2, 3);
@@ -592,5 +636,57 @@ async fn test_detect_direct_agent_and_stop_at_tools(buck: &mut Buck) -> anyhow::
     );
     let status: Value = serde_json::from_str(&buck.status(&[]).await?.stdout)?;
     assert_eq!(status["process_info"]["pid"], daemon);
+    Ok(())
+}
+
+/// With `agent_detection.infer_direct_call`, a call the client infers to be direct meets the
+/// guards as one that says it is direct, unless it says that it is not.
+#[buck_test(skip_for_os = ["darwin", "windows"])]
+async fn test_inferred_direct_call_can_meet_the_guards(buck: &mut Buck) -> anyhow::Result<()> {
+    buck.remove_env("CODING_AGENT_METADATA");
+    let buck = &*buck;
+    let agent = buck.cwd().join("codex");
+    std::fs::copy("/bin/sh", &agent)?;
+    let script = buck.cwd().join("tool.sh");
+    std::fs::write(&script, "\"$@\"\nexit $?\n")?;
+    let tool = ["/bin/sh".to_owned(), script.to_str().unwrap().to_owned()];
+    let record_path = buck.cwd().join("record.json");
+    let guard = "--setting=agent_recursive_patterns.enabled=true";
+    let infer = "--setting=agent_detection.infer_direct_call=true";
+    for (prefix, extra, direct_call) in [
+        (&[][..], vec![], None),
+        (&[][..], vec![infer], Some(true)),
+        (
+            &[][..],
+            vec![infer, "--agent-context=direct_call=false"],
+            Some(false),
+        ),
+        (
+            &[][..],
+            vec!["--agent-context=direct_call=true"],
+            Some(true),
+        ),
+        (&tool[..], vec![infer], None),
+    ] {
+        let extra = [&["//...", guard][..], &extra[..]].concat();
+        let (code, stderr, record) = run(buck, &agent, &record_path, prefix, &extra).await?;
+        let blocked = direct_call == Some(true);
+        assert_eq!(
+            stderr.contains("Buck advice [recursive_patterns]"),
+            blocked,
+            "{prefix:?} {extra:?}\n{stderr}"
+        );
+        assert_eq!(code == Some(0), !blocked, "{prefix:?} {extra:?}\n{stderr}");
+        assert_eq!(
+            agent_direct_call(&record),
+            direct_call,
+            "{prefix:?} {extra:?}"
+        );
+        assert_eq!(
+            record["agent_inferred_direct_call"],
+            prefix.is_empty(),
+            "{prefix:?} {extra:?}"
+        );
+    }
     Ok(())
 }

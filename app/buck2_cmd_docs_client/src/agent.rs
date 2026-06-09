@@ -75,7 +75,7 @@ impl BuckSubcommand for DocsAgentCommand {
 
 fn render_agent_context_schema(schema: &AgentContextSchema) -> String {
     let mut output = vec![
-        "For builds at Meta, use Buck2.".to_owned(),
+        "Use Buck2 for builds in this repository.".to_owned(),
         String::new(),
         "# Rules".to_owned(),
         String::new(),
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn no_schema_requires_direct_call() {
         assert_eq!(
-            "For builds at Meta, use Buck2.\n\n# Rules\n\nALWAYS pass `--agent-context direct_call=true` for every `buck2` or `buck` command you invoke directly.",
+            "Use Buck2 for builds in this repository.\n\n# Rules\n\nALWAYS pass `--agent-context direct_call=true` for every `buck2` or `buck` command you invoke directly.",
             render_agent_context_schema(&AgentContextSchema::default()),
         );
     }

@@ -25,4 +25,9 @@ impl crate::AgentContextEntry {
     /// CLI-only protocol keys whose interpretation belongs to Buck, not the repository schema.
     pub const BUILTIN_CLI_KEYS: &'static [&'static str] =
         &[Self::KEY_DIRECT_CALL, Self::KEY_ADVICE_ACK];
+
+    /// Why the agent needs an operation; the guards require one with an acknowledgement. A
+    /// repository's schema may declare this key to constrain it, and need not declare it to
+    /// allow it.
+    pub const KEY_REASON: &'static str = "reason";
 }

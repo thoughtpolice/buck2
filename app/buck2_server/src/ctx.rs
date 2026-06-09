@@ -67,6 +67,7 @@ use buck2_common::legacy_configs::file_ops::ConfigPath;
 use buck2_common::legacy_configs::key::BuckconfigKeyRef;
 use buck2_common::manifold::SetManifoldClient;
 use buck2_common::manifold::SharedManifoldClient;
+use buck2_common::removed_settings::removed_buckconfig_warnings;
 use buck2_common::tenant::tenant_instance_id;
 use buck2_core::buck2_env;
 use buck2_core::cells::name::CellName;
@@ -558,6 +559,7 @@ impl<'a> ServerCommandContext<'a> {
                 .build_options
                 .as_ref()
                 .is_some_and(|options| options.log_action_graph),
+            upload_downloads_to_cas: false,
         };
 
         let concurrency = self
@@ -938,6 +940,10 @@ impl DiceUpdater for DiceCommandUpdater<'_, '_> {
             .load_new_configs(&mut existing_state.ctx())
             .await?;
 
+        for warning in removed_buckconfig_warnings(&cells_and_configs.root_config) {
+            self.cmd_ctx.events().console_warning(warning);
+        }
+
         // Validate agent context against buckconfig schema if entries were provided.
         // Enforcement looks at every asserted id, not just the last: an
         // enforced id anywhere in the list (e.g. `-c client.id=claude_code`
@@ -1089,13 +1095,19 @@ impl DiceCommandUpdater<'_, '_> {
             .or_else(|| parse_concurrency(config_threads))
             .unwrap_or_else(buck2_util::threads::available_parallelism_fresh);
 
-        if let Some(max_lines) = invocation_settings
+        let max_lines = invocation_settings
             .console
-            .thread_line_limit(&mut buckconfig)?
-        {
+            .thread_line_limit(&mut buckconfig)?;
+        let slim_test_output = invocation_settings
+            .console
+            .slim_test_output(&mut buckconfig)?;
+        if max_lines.is_some() || slim_test_output.is_some() {
             self.cmd_ctx
                 .events()
-                .instant_event(buck2_data::ConsolePreferences { max_lines });
+                .instant_event(buck2_data::ConsolePreferences {
+                    max_lines,
+                    slim_test_output,
+                });
         }
 
         let enable_miniperf = invocation_settings.execution.miniperf(&mut buckconfig)?;
@@ -1206,6 +1218,14 @@ impl DiceCommandUpdater<'_, '_> {
         run_action_knobs.log_action_graph |= invocation_settings
             .event_log
             .action_graph(&mut buckconfig)?;
+
+        run_action_knobs.upload_downloads_to_cas = root_config
+            .parse::<bool>(BuckconfigKeyRef {
+                section: "buck2",
+                property: "upload_downloads_to_cas",
+            })?
+            .unwrap_or(false)
+            && !self.skip_cache_write;
 
         let output_trees_download_config = OutputTreesDownloadConfig::new(
             remote_execution.output_trees_download_max_concurrent_bytes(&mut buckconfig)?,

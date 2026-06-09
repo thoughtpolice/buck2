@@ -63,6 +63,7 @@ use buck2_common::argv::parse_config_flags;
 use buck2_common::daemon_routing::DaemonRouting;
 use buck2_common::invocation_paths_result::InvocationPathsResult;
 use buck2_common::invocation_roots::get_invocation_paths_result;
+use buck2_common::removed_settings::removed_env_var_warnings;
 use buck2_core::buck2_env;
 use buck2_core::buck2_env_name;
 use buck2_data::ErrorReport;
@@ -488,7 +489,6 @@ pub(crate) enum CommandKind {
     Docs(buck2_cmd_docs_client::DocsCommand),
     #[clap(subcommand)]
     Profile(ProfileCommand),
-    #[clap(hide(true))] // @oss-enable
     Rage(RageCommand),
     Clean(CleanCommand),
     Cleanall(CleanallCommand),
@@ -532,6 +532,14 @@ impl CommandKind {
         argv: Argv,
         common_opts: BeforeSubcommandOptions,
     ) -> ExitResult {
+        // The daemon and the helper processes inherit the environment of a command that has
+        // already said this.
+        if self.selects_daemon() {
+            for warning in removed_env_var_warnings(|name| std::env::var_os(name).is_some()) {
+                buck2_client_ctx::eprintln!("{}", warning)?;
+            }
+        }
+
         let paths_result = get_invocation_paths_result(
             &process.shared.working_dir,
             common_opts.isolation_dir.clone(),
@@ -648,6 +656,9 @@ impl CommandKind {
             None
         };
 
+        let infer_direct_call = immediate_config
+            .buck_settings_in_cwd()
+            .is_some_and(|settings| settings.invocation.agent_detection.infer_direct_call());
         let command_ctx = ClientCommandContext::new(
             fb,
             immediate_config,
@@ -669,10 +680,30 @@ impl CommandKind {
                     .into_iter()
                     .flat_map(|entries| entries.0)
                     .collect(),
-            )),
+            ))
+            .assume_inferred_direct_call(infer_direct_call),
         );
         if let Some(recorder) = events_ctx.recorder.as_mut() {
             recorder.update_for_client_ctx(&command_ctx, self.command_name());
+        }
+
+        // Build the client's OTLP exporter now. The client process emits the invocation record (and,
+        // when `tracing`-span export is enabled, the bulk of the spans), and unlike the daemon it
+        // never `fork()`s without an immediate `exec()`, so it is safe to spawn the exporter's
+        // background threads here. Only the client activates today; a future daemon exporter would
+        // have to activate separately, after daemonizing. Skip the forking helpers, which fork+exec
+        // constantly and have nothing to export.
+        #[cfg(not(client_only))]
+        let enable_telemetry = !matches!(
+            self,
+            CommandKind::Forkserver(..) | CommandKind::InternalTestRunner(..)
+        );
+        #[cfg(client_only)]
+        let enable_telemetry = true;
+        if enable_telemetry {
+            // The OTLP exporter's HTTP client takes TLS from the process-wide rustls provider.
+            buck2_certs::certs::maybe_setup_cryptography();
+            buck2_core::logging::otel::activate(BuckVersion::get_version_for_clap());
         }
 
         match self {
