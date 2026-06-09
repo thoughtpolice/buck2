@@ -16,6 +16,7 @@ use buck2_e2e::BuckOutput;
 use buck2_e2e::prelude::*;
 
 const OWN_CELL: &str = "buck2.eval_bzl_in_own_cell=true";
+const LOADER_CELL: &str = "buck2.eval_bzl_in_own_cell=false";
 
 const TARGETS: &str =
     "set(root//:top_level root//:in_function other//:top_level other//:in_function)";
@@ -35,10 +36,11 @@ fn evaluations(output: &BuckOutput) -> usize {
     output.stderr.matches("evaluating defs.bzl").count()
 }
 
-/// By default `defs.bzl` is evaluated for the cell of each build file that loads it.
+/// Without the buckconfig (the default in internal builds; open source builds default to the
+/// file's own cell), `defs.bzl` is evaluated for the cell of each build file that loads it.
 #[buck_test]
 async fn test_bzl_evaluated_for_each_loading_cell(buck: &Buck) -> anyhow::Result<()> {
-    let output = query(buck, &[]).await?;
+    let output = query(buck, &["-c", LOADER_CELL]).await?;
     assert_eq!(2, evaluations(&output));
     golden(&output.stdout, "golden/loader_cell.golden.json");
     Ok(())
@@ -59,10 +61,14 @@ async fn test_bzl_evaluated_once_for_own_cell(buck: &Buck) -> anyhow::Result<()>
 async fn test_audit_starlark_module(buck: &Buck) -> anyhow::Result<()> {
     let module = ["starlark", "module", "other//:defs.bzl"];
 
+    // In a file, because `audit starlark module` does not take `-c`.
+    std::fs::write(
+        buck.cwd().join(".buckconfig.local"),
+        "[buck2]\neval_bzl_in_own_cell = false\n",
+    )?;
     let output = buck.audit(&module).await?;
     assert!(output.stdout.starts_with("other//defs.bzl@root\n"));
 
-    // In a file, because `audit starlark module` does not take `-c`.
     std::fs::write(
         buck.cwd().join(".buckconfig.local"),
         "[buck2]\neval_bzl_in_own_cell = true\n",

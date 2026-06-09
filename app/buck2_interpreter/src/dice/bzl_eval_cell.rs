@@ -19,6 +19,10 @@ use dice::DiceComputations;
 pub trait HasBzlEvalCell {
     /// `BzlEvalCell::Own` if the root cell sets `buck2.eval_bzl_in_own_cell`. One setting for
     /// the whole build, because it decides which evaluation of a file a `load()` refers to.
+    ///
+    /// Open source builds default to `BzlEvalCell::Own`: evaluating a file once per loading
+    /// cell exists for fbsource, and elsewhere only multiplies the rules, providers and
+    /// records a file defines.
     async fn get_bzl_eval_cell(&mut self) -> buck2_error::Result<BzlEvalCell>;
 }
 
@@ -35,7 +39,7 @@ impl HasBzlEvalCell for DiceComputations<'_> {
                 },
             )
             .await?
-            .unwrap_or(false);
+            .unwrap_or(!cfg!(fbcode_build));
         Ok(if own_cell {
             BzlEvalCell::Own
         } else {
