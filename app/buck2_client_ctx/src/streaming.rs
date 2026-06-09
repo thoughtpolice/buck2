@@ -15,12 +15,14 @@ use async_trait::async_trait;
 use buck2_agent_interactive::Advice;
 use buck2_common::argv::Argv;
 use buck2_common::argv::SanitizedArgv;
+use buck2_common::init::LogUploadMethod;
 use buck2_common::invocation_paths::DEFAULT_ISOLATION_DIR;
 use buck2_common::invocation_paths::InvocationPaths;
 use buck2_error::ErrorTag;
 use buck2_error::ExitCode;
 use buck2_event_log::write::EventLogFiles;
 use buck2_event_observer::span_tracker::EventTimestamp;
+use buck2_event_observer::verbosity::Verbosity;
 use buck2_settings::BuckconfigSource;
 use buck2_settings::BuildMetrics;
 use dupe::Dupe;
@@ -99,10 +101,11 @@ fn update_events_ctx<T: StreamingCommand>(
         (None, None, None)
     };
 
+    let verbosity = cmd.adjust_verbosity(ctx.verbosity);
     let (console_subscriber, used_superconsole) = get_console_with_root(
         ctx.trace_id.dupe(),
         console_opts.console_type,
-        ctx.verbosity,
+        verbosity,
         expect_spans,
         Timekeeper::new(
             Box::new(RealtimeClock),
@@ -123,8 +126,13 @@ fn update_events_ctx<T: StreamingCommand>(
         }
 
         if !event_log_opts.no_event_log {
+            let log_upload_method = ctx
+                .immediate_config
+                .root_config()
+                .and_then(LogUploadMethod::from_buckconfig)
+                .unwrap_or(LogUploadMethod::None);
             if ctx.daemon_event_log.is_some() {
-                subscribers.push(Box::<DaemonEventLogUpload>::default());
+                subscribers.push(Box::new(DaemonEventLogUpload::new(log_upload_method)));
             } else {
                 subscribers.push(Box::new(EventLog::new(
                     command_event_log::<T>(ctx, paths),
@@ -133,6 +141,7 @@ fn update_events_ctx<T: StreamingCommand>(
                     cmd.sanitize_argv(ctx.argv.clone()),
                     ctx.start_time,
                     log_size_counter_bytes.clone(),
+                    log_upload_method,
                 )));
             }
         }
@@ -212,6 +221,10 @@ pub trait StreamingCommand: Sized + Send + Sync {
     fn build_config_opts(&self) -> &CommonBuildConfigurationOptions;
 
     fn starlark_opts(&self) -> &CommonStarlarkOptions;
+
+    fn adjust_verbosity(&self, verbosity: Verbosity) -> Verbosity {
+        verbosity
+    }
 
     fn extra_subscribers(&self) -> Vec<Box<dyn EventSubscriber>> {
         vec![]
