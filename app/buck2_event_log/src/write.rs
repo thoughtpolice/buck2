@@ -16,6 +16,7 @@ use std::time::SystemTime;
 
 use buck2_cli_proto::*;
 use buck2_common::argv::SanitizedArgv;
+use buck2_common::init::LogUploadMethod;
 use buck2_core::soft_error;
 use buck2_error::BuckErrorContext;
 use buck2_error::internal_error;
@@ -313,16 +314,27 @@ impl WriteEventLog {
 /// `recompress` is whether the log was written to be compressed again for the upload: see
 /// `EventLogFiles::Command`.
 ///
+/// The log goes to Manifold, or with `LogUploadMethod::Command` to the stdin of that command,
+/// in which `$TRACE_ID` is replaced with `trace_id`.
+///
 /// Returns the process, for the caller to report its failure when the command ends. Starts
 /// none if event logs are not uploaded, or if the log cannot be opened, which is reported.
 pub fn start_event_log_uploader(
     path: &AbsPath,
     trace_id: &TraceId,
     recompress: bool,
+    log_upload_method: &LogUploadMethod,
 ) -> buck2_error::Result<Option<FutureChildOutput>> {
-    if !should_upload_log()? {
-        return Ok(None);
-    }
+    let upload_cmd = match log_upload_method {
+        LogUploadMethod::None => return Ok(None),
+        LogUploadMethod::Manifold => {
+            if !should_upload_log()? {
+                return Ok(None);
+            }
+            None
+        }
+        LogUploadMethod::Command(cmd) => Some(cmd.replace("$TRACE_ID", &trace_id.to_string())),
+    };
     let log = std::fs::File::open(path).with_buck_error_context(|| {
         format!(
             "Failed to open the event log at `{}` to upload it",
@@ -355,6 +367,9 @@ pub fn start_event_log_uploader(
         .args(["--trace-id", &trace_id.to_string()]);
     if recompress {
         command.arg("--recompress");
+    }
+    if let Some(upload_cmd) = &upload_cmd {
+        command.args(["--upload-cmd", upload_cmd]);
     }
     command.stdin(Stdio::from(log)).stdout(Stdio::null());
 

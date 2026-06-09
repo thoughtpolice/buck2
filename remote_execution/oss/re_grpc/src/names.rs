@@ -72,7 +72,7 @@ impl BlobNames {
         BlobNames { servers, ..self }
     }
 
-    fn instance_name(&self) -> String {
+    pub(crate) fn instance_name(&self) -> String {
         self.instance_name.clone().unwrap_or_default()
     }
 

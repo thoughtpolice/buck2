@@ -24,6 +24,7 @@ use buck2_data::InstantEvent;
 use buck2_data::PersistEventLogSubprocess;
 use buck2_data::instant_event::Data;
 use buck2_error::BuckErrorContext;
+use buck2_error::BuckErrorOptionContext;
 use buck2_event_log::recompress::Recompressor;
 use buck2_event_log::ttl::manifold_event_log_ttl;
 use buck2_event_log::writer_lock::is_writer_finished;
@@ -39,6 +40,7 @@ use tokio::io;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncSeekExt;
+use tokio::io::AsyncWriteExt;
 use tokio::time::Duration;
 use tokio::time::Instant;
 use tokio::time::sleep;
@@ -55,6 +57,7 @@ pub(crate) enum PersistEventLogError {
 /// Upload to Manifold the binary event log that another process writes to disk, while it is
 /// written: until that process releases the log's writer lock. The log is this command's
 /// stdin: the process that starts it opens the log, which can be removed before this starts.
+/// With `--upload-cmd`, the log is streamed to the stdin of that command instead.
 ///
 /// This command is launched by the buck client to continue log streaming
 /// after client command finishes. It is not intended to be used directly.
@@ -77,6 +80,11 @@ pub struct PersistEventLogsCommand {
         help = "Compress the log again for the upload, at the level that event logs are compressed at"
     )]
     recompress: bool,
+    #[clap(
+        long,
+        help = "Shell command to stream the log to on its stdin, instead of uploading it to Manifold"
+    )]
+    upload_cmd: Option<String>,
 }
 
 impl PersistEventLogsCommand {
@@ -86,7 +94,9 @@ impl PersistEventLogsCommand {
         ctx: ClientCommandContext<'_>,
         events_ctx: &mut EventsCtx,
     ) -> ExitResult {
-        buck2_core::facebook_only();
+        if self.upload_cmd.is_none() {
+            buck2_core::facebook_only();
+        }
         events_ctx.log_invocation_record = false;
         let sink = create_scribe_sink(&ctx)?;
         let trace_id = self.trace_id.clone();
@@ -140,10 +150,17 @@ impl PersistEventLogsCommand {
             }
         };
         let watch = watch_task(&self.local_path, watched, tx);
-        let upload = upload_task(file, rx, self.manifold_name, self.recompress, &mut progress);
-
         // Wait for both tasks to finish.
-        let (local_result, remote_result) = tokio::join!(watch, upload);
+        let (local_result, remote_result) = match self.upload_cmd {
+            Some(cmd) => tokio::join!(
+                watch,
+                upload_cmd_task(file, rx, cmd, self.recompress, &mut progress)
+            ),
+            None => tokio::join!(
+                watch,
+                upload_task(file, rx, self.manifold_name, self.recompress, &mut progress)
+            ),
+        };
         (local_result, remote_result, progress)
     }
 }
@@ -288,6 +305,92 @@ impl Pending {
             Self::Recompressed(recompressor) => recompressor.output(),
         }
     }
+}
+
+/// How long the upload command may take to exit once all of the log is written to it.
+const UPLOAD_CMD_EXIT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Streams the log to the stdin of the shell command `cmd`, as the watcher reports it written,
+/// and then waits for the command to exit. With `recompress`, the command is given the log
+/// compressed again, as `upload_task` uploads it.
+async fn upload_cmd_task(
+    mut file: File,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<u64>,
+    cmd: String,
+    recompress: bool,
+    progress: &mut Progress,
+) -> buck2_error::Result<()> {
+    let mut child = tokio::process::Command::new("sh")
+        .args(["-c", &cmd])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .with_buck_error_context(|| format!("Failed to spawn upload command `{cmd}`"))?;
+    let mut stdin = child.stdin.take().internal_error("stdin was piped")?;
+
+    let mut pending = if recompress {
+        Pending::Recompressed(Recompressor::new())
+    } else {
+        Pending::AsWritten(Vec::new())
+    };
+    let mut stdin_open = true;
+    // `None` once the writer is finished and all of the log has been reported.
+    while let Some(n) = rx.recv().await {
+        let read = pending.read((&mut file).take(n)).await?;
+        if u64::try_from(read)? < n {
+            return Err(PersistEventLogError::ReadBytesOverflow.into());
+        }
+        progress.read_bytes += n;
+        stdin_open = feed_upload_cmd(&mut stdin, pending.bytes(), stdin_open, progress).await;
+    }
+    pending.finish().await?;
+    stdin_open = feed_upload_cmd(&mut stdin, pending.bytes(), stdin_open, progress).await;
+    // Closing stdin tells the command that the log is complete.
+    drop(stdin);
+
+    let output = tokio::time::timeout(UPLOAD_CMD_EXIT_TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| {
+            buck2_error::buck2_error!(
+                buck2_error::ErrorTag::Environment,
+                "Upload command `{cmd}` did not exit within {}s",
+                UPLOAD_CMD_EXIT_TIMEOUT.as_secs()
+            )
+        })?
+        .with_buck_error_context(|| format!("Failed to wait for upload command `{cmd}`"))?;
+    if !output.status.success() {
+        return Err(buck2_error::buck2_error!(
+            buck2_error::ErrorTag::Environment,
+            "Upload command `{cmd}` exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    if !stdin_open {
+        return Err(buck2_error::buck2_error!(
+            buck2_error::ErrorTag::Environment,
+            "Upload command `{cmd}` stopped reading the log before its end"
+        ));
+    }
+    Ok(())
+}
+
+/// Writes `bytes` to the upload command and empties `bytes`. Returns whether the command still
+/// reads: one that stops reading gets no more of the log, but is still waited for, to report
+/// how it exited.
+async fn feed_upload_cmd(
+    stdin: &mut tokio::process::ChildStdin,
+    bytes: &mut Vec<u8>,
+    open: bool,
+    progress: &mut Progress,
+) -> bool {
+    let open = open && stdin.write_all(bytes).await.is_ok();
+    if open {
+        progress.uploaded_bytes += bytes.len() as u64;
+    }
+    bytes.clear();
+    open
 }
 
 /// Provides methods to:
