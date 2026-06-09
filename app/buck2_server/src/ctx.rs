@@ -542,6 +542,7 @@ impl<'a> ServerCommandContext<'a> {
                 .build_options
                 .as_ref()
                 .is_some_and(|options| options.log_action_graph),
+            upload_downloads_to_cas: false,
         };
 
         let concurrency = self
@@ -1035,13 +1036,19 @@ impl DiceCommandUpdater<'_, '_> {
             .or_else(|| parse_concurrency(config_threads))
             .unwrap_or_else(buck2_util::threads::available_parallelism_fresh);
 
-        if let Some(max_lines) = invocation_settings
+        let max_lines = invocation_settings
             .console
-            .thread_line_limit(&mut buckconfig)?
-        {
+            .thread_line_limit(&mut buckconfig)?;
+        let slim_test_output = invocation_settings
+            .console
+            .slim_test_output(&mut buckconfig)?;
+        if max_lines.is_some() || slim_test_output.is_some() {
             self.cmd_ctx
                 .events()
-                .instant_event(buck2_data::ConsolePreferences { max_lines });
+                .instant_event(buck2_data::ConsolePreferences {
+                    max_lines,
+                    slim_test_output,
+                });
         }
 
         let enable_miniperf = invocation_settings.execution.miniperf(&mut buckconfig)?;
@@ -1146,6 +1153,14 @@ impl DiceCommandUpdater<'_, '_> {
         run_action_knobs.log_action_graph |= invocation_settings
             .event_log
             .action_graph(&mut buckconfig)?;
+
+        run_action_knobs.upload_downloads_to_cas = root_config
+            .parse::<bool>(BuckconfigKeyRef {
+                section: "buck2",
+                property: "upload_downloads_to_cas",
+            })?
+            .unwrap_or(false)
+            && !self.skip_cache_write;
 
         let output_trees_download_config = OutputTreesDownloadConfig::new(
             remote_execution.output_trees_download_max_concurrent_bytes(&mut buckconfig)?,

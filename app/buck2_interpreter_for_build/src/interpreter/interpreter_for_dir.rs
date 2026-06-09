@@ -36,8 +36,10 @@ use buck2_interpreter::file_loader::LoadResolver;
 use buck2_interpreter::file_loader::LoadedModules;
 use buck2_interpreter::file_type::StarlarkFileType;
 use buck2_interpreter::import_paths::ImplicitImportPaths;
+use buck2_interpreter::parse_import::FormatHint;
 use buck2_interpreter::parse_import::RelativeImports;
 use buck2_interpreter::parse_import::parse_import;
+use buck2_interpreter::parse_import::strip_format_hint;
 use buck2_interpreter::paths::module::OwnedStarlarkModulePath;
 use buck2_interpreter::paths::module::StarlarkModulePath;
 use buck2_interpreter::paths::package::PackageFilePath;
@@ -184,13 +186,14 @@ impl LoadResolver for InterpreterLoadResolver {
         path: &str,
         location: Option<&FileSpan>,
     ) -> buck2_error::Result<OwnedStarlarkModulePath> {
+        let (path_str, format_hint) = strip_format_hint(path);
         let relative_import_option = RelativeImports::Allow {
             current_dir_with_allowed_relative: &self.config.current_dir_with_allowed_relative_dirs,
         };
         let path = parse_import(
             self.config.cell_info.cell_alias_resolver(),
             relative_import_option,
-            path,
+            path_str,
         )?;
 
         // check for bxl files first before checking for prelude.
@@ -232,12 +235,27 @@ impl LoadResolver for InterpreterLoadResolver {
             }
         }
 
-        let import_path = ImportPath::new(path)?;
-        Ok(match import_path.path().path().extension() {
+        let import_path = if format_hint.is_some() {
+            ImportPath::new_with_explicit_format(path)?
+        } else {
+            ImportPath::new(path)?
+        };
+        Ok(module_path_with_format_hint(import_path, format_hint))
+    }
+}
+
+fn module_path_with_format_hint(
+    import_path: ImportPath,
+    format_hint: Option<FormatHint>,
+) -> OwnedStarlarkModulePath {
+    match format_hint {
+        Some(FormatHint::Json) => OwnedStarlarkModulePath::JsonFile(import_path),
+        Some(FormatHint::Toml) => OwnedStarlarkModulePath::TomlFile(import_path),
+        None => match import_path.path().path().extension() {
             Some("json") => OwnedStarlarkModulePath::JsonFile(import_path),
             Some("toml") => OwnedStarlarkModulePath::TomlFile(import_path),
             _ => OwnedStarlarkModulePath::LoadFile(import_path),
-        })
+        },
     }
 }
 
