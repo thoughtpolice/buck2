@@ -138,6 +138,7 @@ pub(crate) fn resolve_buckconfig_sysroot(
                 &[], // sysroot doesn't get any extra cfgs
                 &[],
                 None,
+                None,
             )?;
             strip_lang_crate_versions(&mut sysroot_project.crates);
 
@@ -198,7 +199,9 @@ pub(crate) fn standard_library_sysroot(
         false,
         &[],
         &[],
+        &buck.resolve_project_root()?,
         buck,
+        None,
         None,
     )?;
     strip_lang_crate_versions(&mut project.crates);
