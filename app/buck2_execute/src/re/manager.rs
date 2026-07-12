@@ -57,6 +57,7 @@ use crate::materialize::materializer::Materializer;
 use crate::re::action_identity::ReActionIdentity;
 use crate::re::client::ActionCacheWriteType;
 use crate::re::client::ExecuteResponseOrCancelled;
+use crate::re::client::RemoteAssetResponse;
 use crate::re::client::RemoteExecutionClient;
 use crate::re::metadata::RemoteExecutionMetadataExt;
 use crate::re::presence::CasPresence;
@@ -534,6 +535,28 @@ impl ManagedRemoteExecutionClient {
             .get()
             .await?
             .download_blob(digest, &self.no_action_metadata)
+            .await
+    }
+
+    pub async fn fetch_remote_asset(
+        &self,
+        uris: Vec<String>,
+        qualifiers: Vec<(String, String)>,
+        is_directory: bool,
+        digest_algorithm: DigestAlgorithm,
+        timeout: Option<Duration>,
+    ) -> buck2_error::Result<RemoteAssetResponse> {
+        self.lock()?
+            .get()
+            .await?
+            .fetch_remote_asset(
+                uris,
+                qualifiers,
+                is_directory,
+                digest_algorithm,
+                timeout,
+                self.use_case,
+            )
             .await
     }
 
