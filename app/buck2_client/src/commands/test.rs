@@ -155,6 +155,13 @@ If any include pattern without a `!` prefix is present, regardless of whether ex
     #[clap(long, num_args = 1, value_name = "TARGET")]
     exclude_targets: Vec<String>,
 
+    #[clap(
+        long = "no-default-test-filters",
+        alias = "no_default_test_filters",
+        help = "Ignore the `[test] default_exclude_labels` / `default_include_labels` buckconfig defaults, applying only the `--exclude` / `--include` filters passed on the command line."
+    )]
+    no_default_test_filters: bool,
+
     /// Will allow tests that are compatible with RE (setup to run from the repo root and
     /// use relative paths) to run from RE.
     #[clap(long, group = "re_options", alias = "unstable-allow-tests-on-re")]
@@ -351,6 +358,7 @@ impl StreamingCommand for TestCommand {
                     ignore_tests_attribute: self.ignore_tests_attribute,
                     build_default_info,
                     build_run_info,
+                    ignore_default_test_filters: self.no_default_test_filters,
                 },
                 events_ctx,
                 ctx.console_interaction_stream(&self.common_opts.console_opts),
