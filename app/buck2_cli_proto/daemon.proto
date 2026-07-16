@@ -648,6 +648,11 @@ message TestRequest {
 
   // Exact, fully qualified target labels to exclude from tests.
   repeated string excluded_targets = 17;
+
+  // Whether to ignore the `[test] default_exclude_labels` /
+  // `default_include_labels` buckconfig defaults. When true, only the label
+  // filters supplied on the CLI (`--exclude` / `--include`) are applied.
+  bool ignore_default_test_filters = 18;
 }
 
 message BxlRequest {
