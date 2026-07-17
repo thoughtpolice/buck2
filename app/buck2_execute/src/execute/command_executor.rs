@@ -346,6 +346,12 @@ fn re_create_action(
             do_not_cache,
             ..Default::default()
         };
+        // As for the command's own `Action` below: servers differ in whether they read the
+        // platform from the `Command` or the `Action`, so both carry it.
+        #[cfg(not(fbcode_build))]
+        {
+            action.platform = Some(platform.clone());
+        }
         #[cfg(fbcode_build)]
         set_action_network_access(&mut action, network_access);
         let action_and_blobs = action_and_blobs.build(&action);
