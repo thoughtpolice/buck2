@@ -20,4 +20,11 @@ pub struct Console {
         overridable_in(CommandLine, LocalSettings)
     )]
     thread_line_limit: Option<u64>,
+    /// Whether test output leaves out the details of passing tests; unset
+    /// leaves the console's own default.
+    #[setting(
+        buckconfig_fallback = "ui.slim_test_output",
+        overridable_in(CommandLine, LocalSettings)
+    )]
+    slim_test_output: Option<bool>,
 }

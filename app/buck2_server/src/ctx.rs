@@ -1035,13 +1035,19 @@ impl DiceCommandUpdater<'_, '_> {
             .or_else(|| parse_concurrency(config_threads))
             .unwrap_or_else(buck2_util::threads::available_parallelism_fresh);
 
-        if let Some(max_lines) = invocation_settings
+        let max_lines = invocation_settings
             .console
-            .thread_line_limit(&mut buckconfig)?
-        {
+            .thread_line_limit(&mut buckconfig)?;
+        let slim_test_output = invocation_settings
+            .console
+            .slim_test_output(&mut buckconfig)?;
+        if max_lines.is_some() || slim_test_output.is_some() {
             self.cmd_ctx
                 .events()
-                .instant_event(buck2_data::ConsolePreferences { max_lines });
+                .instant_event(buck2_data::ConsolePreferences {
+                    max_lines,
+                    slim_test_output,
+                });
         }
 
         let enable_miniperf = invocation_settings.execution.miniperf(&mut buckconfig)?;
