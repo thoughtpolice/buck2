@@ -108,6 +108,12 @@ pub(crate) enum RunActionError {
         "`{}` was marked to be materialized on failure but is not declared as an output of the action.", .path
     )]
     FailedActionArtifactNotDeclared { path: String },
+    #[error("`stdout` and `stderr` cannot capture to the same artifact `{}`", .path)]
+    StdoutStderrSameArtifact { path: String },
+    #[error(
+        "artifact `{}` passed to `{}` is also used as an output elsewhere in the action, which is not allowed", .path, .param
+    )]
+    CaptureArtifactAlsoDeclaredAsOutput { param: &'static str, path: String },
     #[error(
         "Action is marked with `incremental_remote_outputs` but output `{}` is content-based, which is not allowed.", .path
     )]
@@ -230,6 +236,13 @@ pub(crate) fn analysis_actions_methods_run(methods: &mut MethodsBuilder) {
     ///     * The output must also be declared as an output of the action
     ///     * The output artifact must be created if the action fails
     ///     * Nothing will be provided if left empty (Which is the default)
+    ///  * `stdout`: an optional output artifact that receives everything the command writes to
+    ///    its stdout. Passing an artifact here declares it as an output of this action; it must
+    ///    not also be used as an output elsewhere in the action. The command's stdout is still
+    ///    reported to the console and the event log as usual ("tee" semantics). This works with
+    ///    both local and remote execution as well as with cache hits.
+    ///  * `stderr`: like `stdout`, but captures the command's stderr. `stdout` and `stderr`
+    ///    must be distinct artifacts.
     ///
     /// When actions execute, they'll do so from the root of the repository. As they execute,
     /// actions have exclusive access to their output directory.
@@ -323,6 +336,12 @@ pub(crate) fn analysis_actions_methods_run(methods: &mut MethodsBuilder) {
         #[starlark(require = named, default = EmptyList)] outputs_for_error_handler: ValueOf<
             'v,
             StarlarkListOrTuple<'v, StarlarkOutputArtifactView<'v>>,
+        >,
+        #[starlark(require = named, default = NoneType)] stdout: NoneOr<
+            StarlarkOutputArtifactView<'v>,
+        >,
+        #[starlark(require = named, default = NoneType)] stderr: NoneOr<
+            StarlarkOutputArtifactView<'v>,
         >,
         #[starlark(require = named, default = NoneType)] expect_eligible_for_dedupe: NoneOr<bool>,
         #[starlark(require = named, default = NoneType)] exec_group: NoneOr<
@@ -494,7 +513,7 @@ pub(crate) fn analysis_actions_methods_run(methods: &mut MethodsBuilder) {
         }
 
         let RunCommandArtifactVisitor {
-            inner: artifacts,
+            inner: mut artifacts,
             tagged_outputs,
             inputs_with_multiple_tags_for_dep_files,
             ..
@@ -502,6 +521,48 @@ pub(crate) fn analysis_actions_methods_run(methods: &mut MethodsBuilder) {
 
         if let Some(frozen) = { artifacts.frozen_outputs }.pop() {
             return Err(buck2_error::Error::from(ArtifactErrors::DuplicateBind(frozen)).into());
+        }
+
+        // A frozen one was bound by the analysis that froze it, so is not this action's
+        let unfrozen_capture = |capture: NoneOr<StarlarkOutputArtifactView<'v>>| {
+            capture
+                .into_option()
+                .map(|o| match o {
+                    StarlarkOutputArtifactView::Unfrozen(o) => Ok(o),
+                    StarlarkOutputArtifactView::Frozen(o) => Err(buck2_error::Error::from(
+                        ArtifactErrors::DuplicateBind(o.as_build_artifact().dupe().into()),
+                    )),
+                })
+                .transpose()
+        };
+        let stdout = unfrozen_capture(stdout)?;
+        let stderr = unfrozen_capture(stderr)?;
+
+        if let (Some(stdout), Some(stderr)) = (&stdout, &stderr) {
+            if stdout.artifact() == stderr.artifact() {
+                return Err(buck2_error::Error::from(
+                    RunActionError::StdoutStderrSameArtifact {
+                    path: stdout.to_string(),
+                    },
+                )
+                .into());
+            }
+        }
+
+        for (param, capture) in [("stdout", &stdout), ("stderr", &stderr)] {
+            if let Some(o) = capture {
+                let artifact = o.artifact();
+                if artifacts.declared_outputs.contains(&artifact) {
+                    return Err(buck2_error::Error::from(
+                        RunActionError::CaptureArtifactAlsoDeclaredAsOutput {
+                            param,
+                            path: o.to_string(),
+                        },
+                    )
+                    .into());
+                }
+                artifacts.declared_outputs.insert(artifact);
+            }
         }
 
         let mut dep_file_labels: BuckMutInsertionMap<ArtifactTag, Arc<str>> =
@@ -610,6 +671,8 @@ pub(crate) fn analysis_actions_methods_run(methods: &mut MethodsBuilder) {
             },
             identifier: identifier.into_option(),
             outputs_for_error_handler: MiniBoxSlice::from(outputs_for_error_handler),
+            stdout,
+            stderr,
         });
 
         let re_dependencies = remote_execution_dependencies
