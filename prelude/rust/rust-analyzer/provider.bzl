@@ -56,11 +56,13 @@ RustAnalyzerInfo = provider(
         # The toolchain's explicit sysroot deps when `rust.sysroot_src_path` is unset, which are not
         # part of `rust_deps`.
         "sysroot_deps": list[Dependency],
+        "target": ConfiguredTargetLabel,
         "target_kind": RustAnalyzerTargetKind,
         # The list of recursive rust dependencies for this target, including proc macros. Useful for
         # identifying the targets needing to be collected into Rust Analyzer's crate graph. Notably,
         # excludes rust dependencies that are used in build tools (e.g. build scripts).
         "transitive_target_set": set[ConfiguredTargetLabel],
+        "unit_test_of": ConfiguredTargetLabel | None,
     },
 )
 
@@ -86,7 +88,10 @@ def _compute_sysroot_deps(dep_ctx: DepCollectionContext) -> list[Dependency]:
         return []
     return [dep.dep for dep in gather_explicit_sysroot_deps(dep_ctx) if RustLinkInfo in dep.dep and RustAnalyzerInfo in dep.dep]
 
-def _compute_transitive_target_set(ctx: AnalysisContext, first_order_deps: list[Dependency]) -> set[ConfiguredTargetLabel]:
+def _compute_transitive_target_set(
+        ctx: AnalysisContext,
+        first_order_deps: list[Dependency],
+        unit_test_of: Dependency | None) -> set[ConfiguredTargetLabel]:
     transitive_targets = set([ctx.label.configured_target()])
     for dep in first_order_deps:
         if RustProcMacroMarker in dep:
@@ -96,6 +101,9 @@ def _compute_transitive_target_set(ctx: AnalysisContext, first_order_deps: list[
             continue
         target_sets = dep[RustAnalyzerInfo].transitive_target_set
         for target_set in target_sets:
+            transitive_targets.add(target_set)
+    if unit_test_of != None:
+        for target_set in unit_test_of[RustAnalyzerInfo].transitive_target_set:
             transitive_targets.add(target_set)
     return transitive_targets
 
@@ -116,6 +124,13 @@ def rust_analyzer_provider(ctx: AnalysisContext, compile_ctx: CompileContext, de
     toolchain_info = compile_ctx.toolchain_info
     rust_deps = _compute_rust_deps(ctx, compile_ctx.dep_ctx)
     sysroot_deps = _compute_sysroot_deps(compile_ctx.dep_ctx)
+    target_kind = RustAnalyzerTargetKind(ctx.attrs._rust_analyzer_target_kind)
+    unit_test_of = ctx.attrs.unit_test_of
+    if unit_test_of != None:
+        if target_kind != RustAnalyzerTargetKind("test"):
+            fail("`unit_test_of` may only be set on Rust test targets")
+        unit_test_of = unit_test_of[RustAnalyzerInfo].target
+
     return RustAnalyzerInfo(
         available_proc_macros = [dep for dep in get_available_proc_macros(ctx).values() if RustAnalyzerInfo in dep],
         crate = attr_crate(ctx),
@@ -127,6 +142,8 @@ def rust_analyzer_provider(ctx: AnalysisContext, compile_ctx: CompileContext, de
         rustc_flags = _compute_rustc_flags(ctx, compile_ctx),
         sysroot = toolchain_info.rust_analyzer_sysroot,
         sysroot_deps = sysroot_deps,
-        target_kind = RustAnalyzerTargetKind(ctx.attrs._rust_analyzer_target_kind),
-        transitive_target_set = _compute_transitive_target_set(ctx, rust_deps + sysroot_deps),
+        target = ctx.label.configured_target(),
+        target_kind = target_kind,
+        transitive_target_set = _compute_transitive_target_set(ctx, rust_deps + sysroot_deps, ctx.attrs.unit_test_of),
+        unit_test_of = unit_test_of,
     )
