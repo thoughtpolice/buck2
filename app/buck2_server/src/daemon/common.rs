@@ -250,6 +250,7 @@ impl HasCommandExecutor for CommandExecutorFactory {
                 self.tenant_instance_id.clone(),
                 self.invocation_re_use_case,
                 sandbox_mode,
+                options.sandbox_paths.dupe(),
             )
         };
 
