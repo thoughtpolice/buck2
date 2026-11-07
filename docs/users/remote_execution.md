@@ -52,6 +52,13 @@ The RE engine and its cache have to support the digest function that Buck2
 uses. Buck2 asks them which digest functions they support, and an action fails
 when it needs a server that does not list the function.
 
+With `upload_downloads_to_cas = true` in the `[buck2]` section, when a
+`download_file` or `http_archive` download has a checksum of the CAS digest
+algorithm, Buck2 uploads the file to the CAS after it fetches it. Other machines
+and remote workers then get the file from the CAS instead of the origin. It is
+off by default. `--no-remote-cache` disables it, unless you also give
+`--write-to-cache-anyway`. A failed upload only logs a warning.
+
 ## RE platform configuration
 
 Next, your build will need an
