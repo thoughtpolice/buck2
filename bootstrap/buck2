@@ -4,9 +4,9 @@
   "name": "buck2",
   "platforms": {
     "macos-aarch64": {
-      "size": 24129282,
+      "size": 24129455,
       "hash": "blake3",
-      "digest": "dde3dcc654ce9c0283e070f264f9b096b7a3f87f2c057b720f55683c1f5f3e08",
+      "digest": "704511f4afe47d175decfa2401768ee1c2971a1029adde42337f8f6f2cf67add",
       "format": "zst",
       "path": "buck2-aarch64-apple-darwin",
       "providers": [
@@ -16,9 +16,9 @@
       ]
     },
     "windows-aarch64": {
-      "size": 21390549,
+      "size": 21390613,
       "hash": "blake3",
-      "digest": "b696816a85b5ed392a6953aacd96a15c6f6b0ad9d880022641fef508400146f9",
+      "digest": "9027d3af7c0e752f7e939afb7fe5289733326457f16af5afd46074df36084805",
       "format": "zst",
       "path": "buck2-aarch64-pc-windows-msvc.exe",
       "providers": [
@@ -52,9 +52,9 @@
       ]
     },
     "macos-x86_64": {
-      "size": 25123933,
+      "size": 25124063,
       "hash": "blake3",
-      "digest": "a52cc467d3b78cb32b4adaa6ebff1c4a5cd068cfd4656adeaf5667e9c0d40c11",
+      "digest": "4b7484775491c2dd3eccd4e368050383c15557f94b6baa526717cfcb13b216d0",
       "format": "zst",
       "path": "buck2-x86_64-apple-darwin",
       "providers": [
@@ -64,9 +64,9 @@
       ]
     },
     "windows-x86_64": {
-      "size": 22280950,
+      "size": 22280945,
       "hash": "blake3",
-      "digest": "d750dba66a5d0fc21238b220feef36ff7787a8a06fb7b2a59295f0fa3144f36e",
+      "digest": "eb36e064236c672a361ea3c65ec370bfbcfc2a8f440b4751e5fada88094c95c9",
       "format": "zst",
       "path": "buck2-x86_64-pc-windows-msvc.exe",
       "providers": [
