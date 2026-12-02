@@ -48,7 +48,7 @@ def archive_type(url_or_path: str, typ: str | None) -> str:
 #
 # 1. The cmd_args with the unarchive command
 # 2. A bool indicating whether the prefix still needs to be stripped (in cases where the tool used to uncompress does not support this feature).
-def _unarchive_cmd(ext_type: str, archive: Artifact, strip_prefix: [str, None]) -> (cmd_args, bool):
+def _unarchive_cmd(ext_type: str, archive: Artifact, strip_prefix: [str, None], exclude_flags: list) -> (cmd_args, bool):
     if ext_type in _TAR_FLAGS:
         return cmd_args(
             "tar",
@@ -56,7 +56,7 @@ def _unarchive_cmd(ext_type: str, archive: Artifact, strip_prefix: [str, None]) 
             "-x",
             "-f",
             archive,
-            _tar_strip_prefix_flags(strip_prefix),
+            _tar_strip_prefix_args(strip_prefix, exclude_flags),
         ), False
     elif ext_type == "zip":
         # gnutar does not intrinsically support zip
@@ -69,12 +69,15 @@ def _tar_literal_pattern(path: str) -> str:
         path = path.replace(metachar, "\\" + metachar)
     return path
 
-def _tar_strip_prefix_flags(strip_prefix: [str, None]) -> list[str]:
+# The trailing tar arguments: `exclude_flags`, then the strip-prefix flag and
+# member operand. bsdtar (macOS, Windows) stops parsing options at the first
+# member operand, so every option must come before it.
+def _tar_strip_prefix_args(strip_prefix: [str, None], exclude_flags: list) -> list:
     if strip_prefix:
         # count nonempty path components in the prefix
         count = len(filter(lambda c: c != "", strip_prefix.split("/")))
-        return ["--strip-components=" + str(count), strip_prefix]
-    return []
+        return exclude_flags + ["--strip-components=" + str(count), strip_prefix]
+    return exclude_flags
 
 def _powershell_quote(arg) -> cmd_args:
     # A single quote in a PowerShell single-quoted string is written twice.
@@ -89,8 +92,8 @@ def _powershell_quote(arg) -> cmd_args:
 def _windows_unpack_ps1(out: OutputArtifact, archive: Artifact, ext_type: str, strip_prefix: [str, None], exclude_flags: list) -> list:
     tar = '"$env:SystemRoot\\System32\\tar.exe"'
     quoted_archive = _powershell_quote(archive)
-    strip = [_powershell_quote(arg) for arg in _tar_strip_prefix_flags(strip_prefix)]
-    quoted_exclude_flags = [_powershell_quote(arg) for arg in exclude_flags]
+    strip = [_powershell_quote(arg) for arg in _tar_strip_prefix_args(strip_prefix, [])]
+    strip_and_exclude = [_powershell_quote(arg) for arg in _tar_strip_prefix_args(strip_prefix, exclude_flags)]
 
     lines = [
         "$ErrorActionPreference = 'Stop'",
@@ -108,7 +111,7 @@ def _windows_unpack_ps1(out: OutputArtifact, archive: Artifact, ext_type: str, s
             "if (-not $scratch) { $scratch = [System.IO.Path]::GetTempPath() }",
             "$tmp = Join-Path $scratch 'http_archive_unpack.tar'",
             cmd_args("zstd", "-d", "-f", quoted_archive, "-o", '"$tmp"', delimiter = " "),
-            cmd_args("&", tar, "-x", "-C", '"$real"', "-f", '"$tmp"', strip, quoted_exclude_flags, delimiter = " "),
+            cmd_args("&", tar, "-x", "-C", '"$real"', "-f", '"$tmp"', strip_and_exclude, delimiter = " "),
             "Remove-Item -LiteralPath $tmp -Force",
         ]
     elif ext_type == "zip":
@@ -117,7 +120,7 @@ def _windows_unpack_ps1(out: OutputArtifact, archive: Artifact, ext_type: str, s
         ]
     elif ext_type in _TAR_FLAGS:
         return lines + [
-            cmd_args("&", tar, _TAR_FLAGS[ext_type], "-x", "-C", '"$real"', "-f", quoted_archive, strip, quoted_exclude_flags, delimiter = " "),
+            cmd_args("&", tar, _TAR_FLAGS[ext_type], "-x", "-C", '"$real"', "-f", quoted_archive, strip_and_exclude, delimiter = " "),
         ]
     else:
         fail("unsupported archive type on Windows: {}".format(ext_type))
@@ -203,7 +206,7 @@ def unarchive(
         unpack_ext = "ps1"
         unpack_interpreter = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
     else:
-        unarchive_cmd, needs_strip_prefix = _unarchive_cmd(ext_type, archive, strip_prefix)
+        unarchive_cmd, needs_strip_prefix = _unarchive_cmd(ext_type, archive, strip_prefix, exclude_flags)
         unpack_ext = "sh"
         unpack_interpreter = ["/bin/sh"]
 
@@ -216,7 +219,7 @@ def unarchive(
         script_lines = [
             cmd_args(script_output.as_output(), format = "mkdir -p {}"),
             cmd_args(script_output.as_output(), format = "cd {}"),
-            cmd_args([unarchive_cmd] + exclude_flags, delimiter = " ", quote = "shell", relative_to = script_output.as_output()),
+            cmd_args(unarchive_cmd, delimiter = " ", quote = "shell", relative_to = script_output.as_output()),
         ]
 
     script, _ = ctx.actions.write(
