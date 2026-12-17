@@ -177,6 +177,13 @@ def gather_unconfigured_deps(ctx: bxl.Context, targets: list[TargetLabel]) -> di
     unconfigured_targets = ctx.unconfigured_targets(targets)
 
     for target in unconfigured_targets:
+        # The caller passes every requested target that analysis didn't return,
+        # and that includes every non-Rust target in the patterns. Their `srcs`
+        # can be anything (a genrule's is often a dict, whose keys are strings),
+        # so only read the attributes of the Rust rules.
+        if target.get_attr("_rust_analyzer_target_kind") == None:
+            continue
+
         deps = []
         for dep in _get_attr_no_select(target, "deps") or []:
             deps.append(dep.raw_target())
