@@ -175,6 +175,17 @@ fn classify_agentcloud_node() -> Caller {
     }
 }
 
+/// Whether `exe` is a release of Claude Code as its native installer lays one out. Each release
+/// is a file named for its version, `claude/versions/<version>`, that a `claude` symlink starts.
+/// The kernel resolves the symlink, so the executable's basename is the version.
+fn is_claude_code_release(exe: &Path) -> bool {
+    let mut names = exe.iter().rev().map(|name| name.to_str());
+    let is_version = |name: &str| name.starts_with(|c: char| c.is_ascii_digit());
+    names.next().flatten().is_some_and(is_version)
+        && names.next().flatten() == Some("versions")
+        && names.next().flatten() == Some("claude")
+}
+
 fn classify(exe: Option<&Path>, cmd: &[OsString]) -> Caller {
     let Some(name) = exe.and_then(Path::file_name).and_then(|s| s.to_str()) else {
         return Caller::Unknown;
@@ -183,7 +194,7 @@ fn classify(exe: Option<&Path>, cmd: &[OsString]) -> Caller {
     let name = name.strip_suffix(".exe").unwrap_or(&name);
     // Executable basenames are a convention, not authentication. Do not match
     // arbitrary arguments: tool commands and prompts can contain agent names.
-    if AGENT_EXE_NAMES.contains(&name) {
+    if AGENT_EXE_NAMES.contains(&name) || exe.is_some_and(is_claude_code_release) {
         return Caller::Agent;
     }
     if AGENTCLOUD_NODE_EXE_NAMES.contains(&name) {
@@ -320,6 +331,34 @@ mod tests {
         ] {
             assert_eq!(caller(exe, &args), Caller::CommandShell, "{exe} {args:?}");
         }
+    }
+
+    #[test]
+    fn claude_code_release_is_an_agent() {
+        let release = "/home/user/.local/share/claude/versions/2.1.358";
+        // The process title replaces argv[0], and background sessions extend it.
+        for argv0 in ["claude", "claude bg-pty-host", release] {
+            assert_eq!(
+                classify(Some(Path::new(release)), &[OsString::from(argv0)]),
+                Caller::Agent,
+                "{argv0}"
+            );
+        }
+        // Only the installer's whole layout counts.
+        for exe in [
+            "/home/user/.local/share/claude/versions/helper",
+            "/home/user/.local/share/claude/versions/2.1.358/helper",
+            "/home/user/.local/share/claude/2.1.358",
+            "/home/user/.local/share/versions/2.1.358",
+            "/home/user/.local/share/not-claude/versions/2.1.358",
+            "versions/2.1.358",
+            "2.1.358",
+        ] {
+            assert_eq!(caller(exe, &[]), Caller::Other, "{exe}");
+        }
+        // Not as an argument, like any other agent name.
+        assert_eq!(caller("python3", &[release]), Caller::Other);
+        assert_eq!(caller("bash", &[release]), Caller::Other);
     }
 
     #[test]

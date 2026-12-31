@@ -399,6 +399,35 @@ async fn test_agentcloud_node_uses_launcher_client_id(buck: &mut Buck) -> anyhow
     Ok(())
 }
 
+/// Claude Code's native installer names each release for its version, so the directories it
+/// lives in are what identify it.
+#[buck_test(skip_for_os = ["darwin", "windows"])]
+async fn test_detect_claude_code_release(buck: &mut Buck) -> anyhow::Result<()> {
+    // Prost serializes protobuf enum fields as integers in invocation-record JSON.
+    let (caller_agent, caller_other) = (1, 3);
+    buck.remove_env("CODING_AGENT_METADATA");
+    let buck = &*buck;
+    let record_path = buck.cwd().join("record.json");
+    for (layout, expected, kind) in [
+        ("claude/versions", true, caller_agent),
+        ("claude/releases", false, caller_other),
+    ] {
+        let dir = buck.cwd().join(layout);
+        std::fs::create_dir_all(&dir)?;
+        let release = dir.join("2.1.358");
+        std::fs::copy("/bin/sh", &release)?;
+        let (code, stderr, record) = run(buck, &release, &record_path, &[], &[]).await?;
+        assert_eq!(code, Some(0), "{stderr}");
+        assert_eq!(record["agent_inferred_direct_call"], expected, "{layout}");
+        assert_eq!(
+            record["agent_callers"],
+            json!([{"kind": kind, "executable": "2.1.358"}]),
+            "{layout}"
+        );
+    }
+    Ok(())
+}
+
 // Ancestry inference is enabled only on Linux.
 #[buck_test(skip_for_os = ["darwin", "windows"])]
 async fn test_detect_direct_agent_and_stop_at_tools(buck: &mut Buck) -> anyhow::Result<()> {
