@@ -14,7 +14,7 @@
 #![feature(try_trait_v2_residual)]
 
 pub mod agent_context;
-#[cfg(all(fbcode_build, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 mod agent_detection;
 pub mod agent_invocation_info;
 pub mod argfiles;

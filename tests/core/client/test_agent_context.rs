@@ -358,7 +358,6 @@ async fn run(
 }
 
 #[buck_test(skip_for_os = ["darwin", "windows"])]
-#[ignore = "Ancestry inference requires a Meta internal build"] // @oss-enable
 async fn test_agentcloud_node_uses_launcher_client_id(buck: &mut Buck) -> anyhow::Result<()> {
     let record_path = buck.cwd().join("record.json");
     let packaged = buck.cwd().join("agentcloud-node-bin");
@@ -402,7 +401,6 @@ async fn test_agentcloud_node_uses_launcher_client_id(buck: &mut Buck) -> anyhow
 
 // Ancestry inference is enabled only on Linux.
 #[buck_test(skip_for_os = ["darwin", "windows"])]
-#[ignore = "Ancestry inference requires a Meta internal build"] // @oss-enable
 async fn test_detect_direct_agent_and_stop_at_tools(buck: &mut Buck) -> anyhow::Result<()> {
     // Prost serializes protobuf enum fields as integers in invocation-record JSON.
     let (caller_agent, caller_command_shell, caller_other) = (1, 2, 3);

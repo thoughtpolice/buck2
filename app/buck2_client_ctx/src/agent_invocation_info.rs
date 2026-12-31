@@ -34,11 +34,11 @@ impl AgentInvocationInfo {
     /// about the caller of an individual command.
     pub fn from_client(agent_context: AgentContext) -> Self {
         Self::with_inference(agent_context, || {
-            #[cfg(all(fbcode_build, target_os = "linux"))]
+            #[cfg(target_os = "linux")]
             {
                 crate::agent_detection::infer_direct_agent_call()
             }
-            #[cfg(not(all(fbcode_build, target_os = "linux")))]
+            #[cfg(not(target_os = "linux"))]
             {
                 AgentCallInference::default()
             }
