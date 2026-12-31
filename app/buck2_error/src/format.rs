@@ -8,7 +8,9 @@
  * above-listed licenses.
  */
 
+use std::backtrace::Backtrace;
 use std::error::Error as StdError;
+use std::error::Request;
 use std::fmt;
 use std::sync::Arc;
 
@@ -121,5 +123,33 @@ impl fmt::Display for AnyhowWrapperForFormat {
 impl StdError for AnyhowWrapperForFormat {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         None
+    }
+
+    fn provide<'a>(&'a self, request: &mut Request<'a>) {
+        // `anyhow` captures a backtrace for an error that has none, and prints it. Here that
+        // backtrace would be of the formatting, which says nothing about the error.
+        static NO_BACKTRACE: Backtrace = Backtrace::disabled();
+        request.provide_ref(&NO_BACKTRACE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::backtrace::BacktraceStatus;
+
+    use crate::ErrorTag;
+    use crate::format::into_anyhow_for_format;
+
+    #[test]
+    fn formatting_captures_no_backtrace() {
+        // A process captures backtraces or does not, so this checks something only when the
+        // tests run with `RUST_BACKTRACE` set.
+        let error = crate::buck2_error!(ErrorTag::Input, "the root cause").context("the context");
+        let for_format = into_anyhow_for_format(&error, false).0;
+        assert_eq!(for_format.backtrace().status(), BacktraceStatus::Disabled);
+        assert_eq!(
+            format!("{error:?}"),
+            "the context\n\nCaused by:\n    the root cause"
+        );
     }
 }

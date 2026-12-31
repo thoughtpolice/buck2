@@ -76,6 +76,25 @@ async fn test_block_preserves_daemon_and_outputs(buck: &mut Buck) -> anyhow::Res
     Ok(())
 }
 
+/// The advice is an error of the client's own. A backtrace of where the client formats it says
+/// nothing about it, even when the client runs with `RUST_BACKTRACE` set.
+#[buck_test]
+async fn test_block_prints_no_backtrace(buck: &mut Buck) -> anyhow::Result<()> {
+    buck.set_isolation_prefix(new_isolation_prefix());
+    let result = buck
+        .clean(&[&ENABLED[..], &[DIRECT]].concat())
+        .env("RUST_BACKTRACE", "1")
+        .await
+        .expect_failure();
+    result.assert_stderr_matches(r"Buck advice \[clean\]");
+    assert!(
+        !result.stderr.to_lowercase().contains("backtrace"),
+        "{}",
+        result.stderr
+    );
+    Ok(())
+}
+
 #[buck_test(write_invocation_record = true)]
 async fn test_clean_requires_its_own_ack_and_nonempty_reason(
     buck: &mut Buck,
