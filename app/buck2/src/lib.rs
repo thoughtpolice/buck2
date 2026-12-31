@@ -63,6 +63,7 @@ use buck2_common::argv::parse_config_flags;
 use buck2_common::daemon_routing::DaemonRouting;
 use buck2_common::invocation_paths_result::InvocationPathsResult;
 use buck2_common::invocation_roots::get_invocation_paths_result;
+use buck2_common::removed_settings::removed_env_var_warnings;
 use buck2_core::buck2_env;
 use buck2_core::buck2_env_name;
 use buck2_data::ErrorReport;
@@ -532,6 +533,14 @@ impl CommandKind {
         argv: Argv,
         common_opts: BeforeSubcommandOptions,
     ) -> ExitResult {
+        // The daemon and the helper processes inherit the environment of a command that has
+        // already said this.
+        if self.selects_daemon() {
+            for warning in removed_env_var_warnings(|name| std::env::var_os(name).is_some()) {
+                buck2_client_ctx::eprintln!("{}", warning)?;
+            }
+        }
+
         let paths_result = get_invocation_paths_result(
             &process.shared.working_dir,
             common_opts.isolation_dir.clone(),

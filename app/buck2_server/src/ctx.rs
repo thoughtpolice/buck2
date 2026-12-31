@@ -67,6 +67,7 @@ use buck2_common::legacy_configs::file_ops::ConfigPath;
 use buck2_common::legacy_configs::key::BuckconfigKeyRef;
 use buck2_common::manifold::SetManifoldClient;
 use buck2_common::manifold::SharedManifoldClient;
+use buck2_common::removed_settings::removed_buckconfig_warnings;
 use buck2_common::tenant::tenant_instance_id;
 use buck2_core::buck2_env;
 use buck2_core::cells::name::CellName;
@@ -937,6 +938,10 @@ impl DiceUpdater for DiceCommandUpdater<'_, '_> {
             .cmd_ctx
             .load_new_configs(&mut existing_state.ctx())
             .await?;
+
+        for warning in removed_buckconfig_warnings(&cells_and_configs.root_config) {
+            self.cmd_ctx.events().console_warning(warning);
+        }
 
         // Validate agent context against buckconfig schema if entries were provided.
         // Enforcement looks at every asserted id, not just the last: an

@@ -48,6 +48,7 @@ pub mod memory;
 pub mod package_listing;
 pub mod pagable;
 pub mod pattern;
+pub mod removed_settings;
 pub mod rlimits;
 pub mod scope;
 pub mod self_test_timeout;
