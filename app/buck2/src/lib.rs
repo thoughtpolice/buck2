@@ -648,6 +648,9 @@ impl CommandKind {
             None
         };
 
+        let infer_direct_call = immediate_config
+            .buck_settings_in_cwd()
+            .is_some_and(|settings| settings.invocation.agent_detection.infer_direct_call());
         let command_ctx = ClientCommandContext::new(
             fb,
             immediate_config,
@@ -669,7 +672,8 @@ impl CommandKind {
                     .into_iter()
                     .flat_map(|entries| entries.0)
                     .collect(),
-            )),
+            ))
+            .assume_inferred_direct_call(infer_direct_call),
         );
         if let Some(recorder) = events_ctx.recorder.as_mut() {
             recorder.update_for_client_ctx(&command_ctx, self.command_name());

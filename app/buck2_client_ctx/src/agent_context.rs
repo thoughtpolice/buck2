@@ -43,6 +43,17 @@ impl AgentContext {
             .is_some_and(|entry| entry.value == "true")
     }
 
+    /// Marks the call direct unless an entry already says whether it is, whatever it says.
+    pub(crate) fn mark_direct_call_if_unstated(&mut self) {
+        let key = AgentContextKeys::KEY_DIRECT_CALL;
+        if !self.entries.iter().any(|entry| entry.key == key) {
+            self.entries.push(AgentContextEntry {
+                key: key.to_owned(),
+                value: "true".to_owned(),
+            });
+        }
+    }
+
     /// An invocation can acknowledge multiple advice IDs through repeated entries.
     pub fn is_advice_acknowledged(&self, advice_id: &str) -> bool {
         self.entries

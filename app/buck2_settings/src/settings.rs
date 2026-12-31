@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::action_cache::ActionCache;
 use crate::agent_build::AgentBuild;
 use crate::agent_config_change::AgentConfigChange;
+use crate::agent_detection::AgentDetection;
 use crate::agent_interactive::AgentInteractive;
 use crate::agent_materialization::AgentMaterialization;
 use crate::agent_recursive_patterns::AgentRecursivePatterns;
@@ -226,6 +227,7 @@ buck_settings! {
         action_cache: ActionCache,
         agent_build: AgentBuild,
         agent_config_change: AgentConfigChange,
+        agent_detection: AgentDetection,
         agent_interactive: AgentInteractive,
         agent_materialization: AgentMaterialization,
         agent_recursive_patterns: AgentRecursivePatterns,

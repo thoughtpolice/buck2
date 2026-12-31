@@ -55,6 +55,16 @@ impl AgentInvocationInfo {
         }
     }
 
+    /// With `assume`, treats the call as direct when inference found that it is and the command
+    /// does not say: guards and telemetry then see a call given `direct_call=true`. `assume` is
+    /// the `agent_detection.infer_direct_call` setting.
+    pub fn assume_inferred_direct_call(mut self, assume: bool) -> Self {
+        if assume && self.inference.inferred_direct_call == Some(true) {
+            self.agent_context.mark_direct_call_if_unstated();
+        }
+        self
+    }
+
     pub(crate) fn inferred_direct_call(&self) -> Option<bool> {
         self.inference.inferred_direct_call
     }
@@ -103,6 +113,46 @@ mod tests {
                 );
                 assert_eq!(info.inferred_direct_call(), inferred);
                 assert_eq!(entries.len(), usize::from(explicit.is_some()));
+            }
+        }
+    }
+
+    #[test]
+    fn assumed_inference_yields_to_explicit_markers() {
+        for inferred in [Some(true), Some(false), None] {
+            for explicit in [None, Some("true"), Some("false"), Some("invalid"), Some("")] {
+                let entries = explicit
+                    .map(|value| parse_agent_context(&format!("direct_call={value}")).unwrap())
+                    .into_iter()
+                    .collect();
+                let info = AgentInvocationInfo::with_inference(AgentContext::new(entries), || {
+                    AgentCallInference {
+                        inferred_direct_call: inferred,
+                        ..Default::default()
+                    }
+                });
+                let unassumed = info.clone().assume_inferred_direct_call(false);
+                assert_eq!(
+                    unassumed.agent_context().to_proto(),
+                    info.agent_context().to_proto()
+                );
+                let info = info.assume_inferred_direct_call(true);
+                let assumed = explicit.is_none() && inferred == Some(true);
+                assert_eq!(
+                    info.agent_context().is_direct_call(),
+                    explicit == Some("true") || assumed,
+                    "{inferred:?} {explicit:?}"
+                );
+                let markers = info
+                    .agent_context()
+                    .to_proto()
+                    .into_iter()
+                    .filter(|e| e.key == AgentContextKeys::KEY_DIRECT_CALL)
+                    .map(|e| e.value)
+                    .collect::<Vec<_>>();
+                let expected = if assumed { Some("true") } else { explicit };
+                assert_eq!(markers, expected.into_iter().collect::<Vec<_>>());
+                assert_eq!(info.inferred_direct_call(), inferred);
             }
         }
     }

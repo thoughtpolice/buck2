@@ -12,7 +12,8 @@
 //! agent, walking client ancestry through command shells and transparent wrappers,
 //! stopping at tools or scripts. Inherited metadata cannot establish this boundary;
 //! executable names and `exec` can also mislead detection. Results and caller diagnostics
-//! are logged to improve the classifier; only explicit `direct_call` controls advice.
+//! are logged to improve the classifier. Advice follows explicit `direct_call`, and this
+//! inference only under the `agent_detection.infer_direct_call` setting.
 
 use std::env;
 use std::ffi::OsString;
