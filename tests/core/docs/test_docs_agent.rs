@@ -110,7 +110,7 @@ async fn test_docs_agent_prints_agent_context_schema(buck: &Buck) -> anyhow::Res
 
     assert_eq!(
         result.stdout,
-        r#"For builds at Meta, use Buck2.
+        r#"Use Buck2 for builds in this repository.
 
 # Rules
 
