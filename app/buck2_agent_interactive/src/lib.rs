@@ -46,8 +46,9 @@ impl BuildLanguage {
         match self {
             Self::Rust => {
                 "The direct build of this Rust target was blocked.\n\n\
-                 If your goal is to verify Rust type correctness, use \
-                 `arc rust-check <target>`.\n\n\
+                 If your goal is to verify Rust type correctness, build the `check` \
+                 sub-target, which stops before code generation: \
+                 `buck2 build <target>[check]`.\n\n\
                  If your goal is to run tests, use `buck2 test` directly on the relevant \
                  test targets. It builds the tests and their dependencies before running \
                  them, so a separate build step is unnecessary.\n\n\
@@ -58,8 +59,9 @@ impl BuildLanguage {
             }
             Self::Cxx => {
                 "The direct build of this C++ target was blocked.\n\n\
-                 If your goal is to verify C++ syntax and type correctness, use \
-                 `arc cpp-check <target>`.\n\n\
+                 If your goal is to verify C++ syntax and type correctness, build the \
+                 `check` sub-target, which Clang toolchains provide and which compiles no \
+                 objects: `buck2 build <target>[check]`.\n\n\
                  If your goal is to run tests, use `buck2 test` directly on the relevant \
                  test targets. It builds the tests and their dependencies before running \
                  them, so a separate build step is unnecessary.\n\n\

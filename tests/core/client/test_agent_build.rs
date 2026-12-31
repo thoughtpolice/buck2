@@ -49,57 +49,57 @@ async fn test_language_messages_and_rule_tags(buck: &Buck) -> anyhow::Result<()>
             "rust",
             "rust_binary",
             "rust",
-            "arc rust-check root//:rust",
+            "buck2 build root//:rust[check]",
             "C++",
         ),
         (
             "rust_library",
             "rust_library",
             "rust",
-            "arc rust-check root//:rust_library",
+            "buck2 build root//:rust_library[check]",
             "Rust binary",
         ),
         (
             "cpp",
             "cxx_library",
             "cxx",
-            "arc cpp-check root//:cpp",
-            "arc rust-check",
+            "buck2 build root//:cpp[check]",
+            "Rust",
         ),
         (
             "cpp_binary",
             "cxx_binary",
             "cxx",
-            "arc cpp-check root//:cpp_binary",
-            "arc rust-check",
+            "buck2 build root//:cpp_binary[check]",
+            "Rust",
         ),
         (
             "rust_test",
             "rust_test",
             "rust",
-            "arc rust-check root//:rust_test",
-            "arc cpp-check",
+            "buck2 build root//:rust_test[check]",
+            "C++",
         ),
         (
             "cpp_test",
             "cxx_test",
             "cxx",
-            "arc cpp-check root//:cpp_test",
-            "arc rust-check",
+            "buck2 build root//:cpp_test[check]",
+            "Rust",
         ),
         (
             "rust_custom",
             "rust_custom",
             "rust",
-            "arc rust-check root//:rust_custom",
-            "arc cpp-check",
+            "buck2 build root//:rust_custom[check]",
+            "C++",
         ),
         (
             "cpp_custom",
             "cxx_custom",
             "cxx",
-            "arc cpp-check root//:cpp_custom",
-            "arc rust-check",
+            "buck2 build root//:cpp_custom[check]",
+            "Rust",
         ),
     ] {
         let label = format!("root//:{target}");
@@ -111,7 +111,7 @@ async fn test_language_messages_and_rule_tags(buck: &Buck) -> anyhow::Result<()>
         assert!(result.stderr.contains(&format!("rule type `{rule_type}`")));
         assert!(result.stderr.contains(message));
         assert!(!result.stderr.contains(absent));
-        assert!(!result.stderr.contains("[check]"));
+        assert!(!result.stderr.contains("arc "));
         assert!(result.stderr.contains("If your goal is to verify"));
         assert!(
             result
@@ -224,7 +224,7 @@ async fn test_rule_filter_applies_in_target_universe(buck: &Buck) -> anyhow::Res
     ])
     .await
     .expect_failure()
-    .assert_stderr_matches("arc cpp-check root//:cpp");
+    .assert_stderr_matches(r"buck2 build root//:cpp\[check\]");
     let result = buck
         .build(&[
             "root//:plain",
