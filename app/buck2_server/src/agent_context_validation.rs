@@ -113,6 +113,9 @@ pub(crate) fn validate_agent_context(
         }
 
         match schema.fields().get(key.as_str()) {
+            // The guards ask for a reason: a schema that does not declare one must not make
+            // their advice impossible to acknowledge.
+            None if key == AgentContextEntry::KEY_REASON => {}
             None => {
                 let valid_keys: Vec<&str> = schema.fields().keys().map(|k| k.as_str()).collect();
                 return Err(buck2_error::buck2_error!(
@@ -286,6 +289,56 @@ mod tests {
             entry("bogus_key", "value"),
         ];
         assert!(validate_agent_context(&schema, Some("claude_code"), &entries).is_err());
+    }
+
+    #[test]
+    fn test_undeclared_reason_is_accepted() {
+        let schema = schema_with_required_fields();
+        let entries = [
+            entry("direct_call", "true"),
+            entry("advice_ack", "clean"),
+            entry("reason", "Reset state"),
+            entry("intent", "build"),
+        ];
+        assert!(validate_agent_context(&schema, Some("claude_code"), &entries).is_ok());
+    }
+
+    #[test]
+    fn test_reason_does_not_bypass_required_custom_fields() {
+        let schema = schema_with_required_fields();
+        let entries = [
+            entry("direct_call", "true"),
+            entry("advice_ack", "clean"),
+            entry("reason", "Reset state"),
+        ];
+        let error = validate_agent_context(&schema, Some("claude_code"), &entries)
+            .expect_err("a reason is custom context, which requires the intent");
+        assert!(
+            error
+                .to_string()
+                .contains("Missing required agent-context field")
+        );
+    }
+
+    #[test]
+    fn test_declared_reason_follows_the_schema() {
+        let config = parse(
+            &[(
+                "test",
+                "[agent_context]\n\
+                 enforced_clients = claude_code\n\
+                 [agent_context#reason]\n\
+                 values = flaky_cache|disk_full\n",
+            )],
+            "test",
+        )
+        .expect("test agent context schema should parse");
+        let schema = AgentContextSchema::from_config(&config);
+        let valid = [entry("reason", "disk_full")];
+        assert!(validate_agent_context(&schema, Some("claude_code"), &valid).is_ok());
+        let error = validate_agent_context(&schema, Some("claude_code"), &[entry("reason", "x")])
+            .expect_err("the schema constrains the reason it declares");
+        assert!(error.to_string().contains("Invalid agent-context value"));
     }
 
     #[test]

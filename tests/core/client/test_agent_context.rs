@@ -72,6 +72,23 @@ async fn test_agent_context_enforced_with_optional_field(buck: &Buck) -> anyhow:
     Ok(())
 }
 
+/// A guard's advice asks for a reason, so an enforced client can give one that the schema does
+/// not declare.
+#[buck_test]
+async fn test_agent_context_enforced_undeclared_reason(buck: &Buck) -> anyhow::Result<()> {
+    buck.build(&[
+        "//:pass",
+        "--client-metadata",
+        "id=test_enforced_client",
+        "--agent-context",
+        "intent=build,attempt=1",
+        "--agent-context",
+        "direct_call=true,advice_ack=build,reason=Reproduce a link failure",
+    ])
+    .await?;
+    Ok(())
+}
+
 /// Enforced client with invalid value for constrained field should fail
 /// with the exact error message including valid values and description.
 #[buck_test]
